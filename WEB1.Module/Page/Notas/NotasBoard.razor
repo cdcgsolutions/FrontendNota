@@ -1,3 +1,5 @@
+@using Microsoft.AspNetCore.SignalR.Client
+@implements IAsyncDisposable
 @inject DataMasterApi Api
 @inject FloatingMessage FloatingMessage
 @inject IJSRuntime JS
@@ -53,9 +55,17 @@
                     <span>@(_perfil?.TieneHuellaActiva == true ? "Huella OK" : "Huella")</span>
                 </button>
 
-                <button type="button" class="mini-pill-btn" @onclick="ToggleTema" title="Cambiar tema">
+                <button type="button"
+                        class="mini-pill-btn @(_perfil?.TieneNotificacionesActivas == true ? "bio-on" : "")"
+                        @onclick="() => _mostrarModalNotificaciones = true"
+                        title="Notificaciones push">
+                    <i class="fa fa-bell"></i>
+                    <span>@(_perfil?.TieneNotificacionesActivas == true ? "Avisos OK" : "Avisos")</span>
+                </button>
+
+                <button type="button" class="mini-pill-btn rail-theme-btn" @onclick="ToggleTema" title="Cambiar tema">
                     <i class="fa @(_esOscuro ? "fa-sun" : "fa-moon")"></i>
-                    <span>@(_esOscuro ? "Claro" : "Oscuro")</span>
+                    <span>@(_esOscuro ? "Modo Claro" : "Modo Oscuro")</span>
                 </button>
             </div>
         </div>
@@ -72,13 +82,20 @@
             <div class="mobile-topbar-actions">
                 <button type="button"
                         class="mini-pill-btn @(_perfil?.TieneHuellaActiva == true ? "bio-on" : "")"
-                        @onclick="() => _mostrarModalHuella = true">
+                        @onclick="() => _mostrarModalHuella = true"
+                        title="Huella digital">
                     <i class="fa fa-fingerprint"></i>
                 </button>
-                <button type="button" class="mini-pill-btn" @onclick="ToggleTema">
+                <button type="button"
+                        class="mini-pill-btn @(_perfil?.TieneNotificacionesActivas == true ? "bio-on" : "")"
+                        @onclick="() => _mostrarModalNotificaciones = true"
+                        title="Notificaciones">
+                    <i class="fa fa-bell"></i>
+                </button>
+                <button type="button" class="mini-pill-btn" @onclick="ToggleTema" title="Cambiar tema">
                     <i class="fa @(_esOscuro ? "fa-sun" : "fa-moon")"></i>
                 </button>
-                <button type="button" class="mini-pill-btn" @onclick="Salir">
+                <button type="button" class="mini-pill-btn" @onclick="Salir" title="Cerrar sesión">
                     <i class="fa fa-right-from-bracket"></i>
                 </button>
             </div>
@@ -203,6 +220,10 @@
                    OnClose="() => _mostrarModalHuella = false"
                    OnChanged="CargarPerfilAsync" />
 
+<ModalNotificaciones Visible="@_mostrarModalNotificaciones"
+                     OnClose="() => _mostrarModalNotificaciones = false"
+                     OnChanged="CargarPerfilAsync" />
+
 @code {
     [Parameter] public EventCallback OnLogout { get; set; }
 
@@ -233,6 +254,8 @@
     private NotaDTO? _notaSeleccionada;
     private bool _modalDefaultChecklist = true;
     private bool _mostrarModalHuella = false;
+    private bool _mostrarModalNotificaciones = false;
+    private HubConnection? _hubConnection;
 
     private IEnumerable<NotaDTO> NotasFiltradas
     {
@@ -279,6 +302,79 @@
                 StateHasChanged();
             }
             catch { }
+
+            await ConectarSignalRAsync();
+        }
+    }
+
+    private async Task ConectarSignalRAsync()
+    {
+        if (_hubConnection != null || string.IsNullOrWhiteSpace(Api.ApiBaseUrl)) return;
+
+        try
+        {
+            var token = await JS.InvokeAsync<string>("localStorage.getItem", "authToken");
+            if (string.IsNullOrWhiteSpace(token)) return;
+
+            _hubConnection = new HubConnectionBuilder()
+                .WithUrl($"{Api.ApiBaseUrl}/hubs/notas", options =>
+                {
+                    options.AccessTokenProvider = async () =>
+                        await JS.InvokeAsync<string?>("localStorage.getItem", "authToken");
+                })
+                .WithAutomaticReconnect()
+                .Build();
+
+            _hubConnection.On<NotaEventoTiempoRealDTO>("NotaActualizada", async ev =>
+            {
+                if (ev.Nota == null) return;
+
+                await InvokeAsync(async () =>
+                {
+                    ReemplazarOInsertarNota(ev.Nota);
+                    StateHasChanged();
+
+                    var msg = ev.Accion == "creada"
+                        ? $"{ev.ActorNombre} te compartió: {ev.Nota.Titulo}"
+                        : $"{ev.ActorNombre} actualizó: {ev.Nota.Titulo}";
+                    await FloatingMessage.Info(msg);
+                });
+            });
+
+            _hubConnection.On<NotaEventoTiempoRealDTO>("NotaEliminada", async ev =>
+            {
+                await InvokeAsync(() =>
+                {
+                    _notas.RemoveAll(n => n.Id == ev.NotaId);
+                    StateHasChanged();
+                });
+            });
+
+            await _hubConnection.StartAsync();
+        }
+        catch
+        {
+            // Si el hub no está disponible, la app sigue funcionando normalmente
+        }
+    }
+
+    private void ReemplazarOInsertarNota(NotaDTO nota)
+    {
+        var idx = _notas.FindIndex(n => n.Id == nota.Id);
+        if (idx >= 0) _notas[idx] = nota;
+        else _notas.Insert(0, nota);
+
+        _notas = _notas
+            .OrderByDescending(n => n.EsFijada)
+            .ThenByDescending(n => n.FechaActualizacion ?? n.FechaCreacion)
+            .ToList();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_hubConnection != null)
+        {
+            try { await _hubConnection.DisposeAsync(); } catch { }
         }
     }
 

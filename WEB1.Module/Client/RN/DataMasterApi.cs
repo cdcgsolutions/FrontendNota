@@ -18,6 +18,8 @@ namespace WEB1.Module.CLIENT.RN
             _js = js;
         }
 
+        public string ApiBaseUrl => _httpClient.BaseAddress?.ToString().TrimEnd('/') ?? string.Empty;
+
         private async Task SetAuthorizationHeaderAsync()
         {
             try
@@ -190,6 +192,22 @@ namespace WEB1.Module.CLIENT.RN
 
         public Task<Result<AuthResponseDTO>> LoginHuellaConfirmarAsync(BiometriaLoginConfirmarDTO dto) =>
             SendPostAsync<AuthResponseDTO>("api/Biometria/LoginConfirmar", dto, requiereAuth: false);
+
+        #endregion
+
+        #region NOTIFICACIONES (WEB PUSH)
+
+        public Task<Result<VapidKeyResponseDTO>> GetVapidPublicKeyAsync() =>
+            SendGetAsync<VapidKeyResponseDTO>("api/Notificacion/VapidPublicKey");
+
+        public Task<Result<DispositivoPushDTO>> SuscribirPushAsync(PushSuscribirDTO dto) =>
+            SendPostAsync<DispositivoPushDTO>("api/Notificacion/Suscribir", dto);
+
+        public Task<Result<List<DispositivoPushDTO>>> GetDispositivosPushAsync() =>
+            SendGetAsync<List<DispositivoPushDTO>>("api/Notificacion/MisDispositivos");
+
+        public Task<Result<object>> EliminarDispositivoPushAsync(int id) =>
+            SendDeleteAsync<object>($"api/Notificacion/{id}");
 
         #endregion
     }

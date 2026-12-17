@@ -198,6 +198,10 @@
     gap: 6px;
 }
 
+.rail-theme-btn {
+    grid-column: span 2;
+}
+
 .mini-pill-btn {
     border: 1px solid var(--notas-border);
     background: var(--notas-surface);

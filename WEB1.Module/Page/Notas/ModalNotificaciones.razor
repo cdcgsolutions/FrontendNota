@@ -1,0 +1,171 @@
+@inject DataMasterApi Api
+@inject FloatingMessage FloatingMessage
+@inject IJSRuntime JS
+
+@if (Visible)
+{
+    <div class="push-backdrop" @onclick="Cerrar">
+        <div class="push-modal" @onclick:stopPropagation="true">
+            <div class="push-head">
+                <h3><i class="fa fa-bell" style="color:var(--notas-primary);"></i> Notificaciones en este Dispositivo</h3>
+                <button type="button" class="push-icon-btn" @onclick="Cerrar" title="Cerrar">
+                    <i class="fa fa-xmark"></i>
+                </button>
+            </div>
+
+            <div class="push-body">
+                <p class="push-desc">
+                    Recibe alertas en tu celular (PWA) o computadora cuando te compartan, editen o agreguen un ítem a una checklist compartida, incluso con la app cerrada.
+                </p>
+
+                <div class="push-add-box">
+                    <input type="text" class="push-input" @bind="_nombreDispositivo" placeholder="Nombre (ej. Celular Daniel)" disabled="@_ocupado" />
+                    <button type="button" class="push-btn-primary" @onclick="ActivarEnEsteDispositivo" disabled="@_ocupado">
+                        <i class="fa @(_ocupado ? "fa-spinner fa-spin" : "fa-bell")"></i>
+                        <span>@(_ocupado ? "Activando..." : "Activar aquí")</span>
+                    </button>
+                </div>
+
+                @if (_cargando)
+                {
+                    <div class="push-empty">Cargando dispositivos...</div>
+                }
+                else if (_dispositivos.Count == 0)
+                {
+                    <div class="push-empty">Aún no tienes dispositivos con notificaciones activas.</div>
+                }
+                else
+                {
+                    <div class="push-list">
+                        @foreach (var d in _dispositivos)
+                        {
+                            <div class="push-item">
+                                <div>
+                                    <div class="push-item-name"><i class="fa fa-mobile-screen-button"></i> @(d.NombreDispositivo ?? "Dispositivo")</div>
+                                    <div class="push-item-meta">
+                                        Activado: @d.FechaCreacion.ToString("dd/MM/yyyy")
+                                        @(d.UltimoEnvio.HasValue ? $" · Último aviso: {d.UltimoEnvio.Value:dd/MM/yyyy HH:mm}" : "")
+                                    </div>
+                                </div>
+                                <button type="button" class="push-icon-btn danger" @onclick="() => Eliminar(d.Id)" title="Desactivar notificaciones">
+                                    <i class="fa fa-trash"></i>
+                                </button>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private List<DispositivoPushDTO> _dispositivos = new();
+    private string _nombreDispositivo = "Mi Dispositivo";
+    private bool _cargando = false;
+    private bool _ocupado = false;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Visible)
+        {
+            try
+            {
+                var sugerido = await JS.InvokeAsync<string>("notificacionesHelper.getNombreSugerido");
+                if (!string.IsNullOrWhiteSpace(sugerido))
+                {
+                    _nombreDispositivo = sugerido;
+                }
+            }
+            catch { }
+
+            await CargarDispositivosAsync();
+        }
+    }
+
+    private async Task CargarDispositivosAsync()
+    {
+        _cargando = true;
+        var resp = await Api.GetDispositivosPushAsync();
+        _dispositivos = resp.IsSuccess && resp.Value != null ? resp.Value : new();
+        _cargando = false;
+    }
+
+    private async Task ActivarEnEsteDispositivo()
+    {
+        _ocupado = true;
+        try
+        {
+            var supported = await JS.InvokeAsync<bool>("notificacionesHelper.isSupported");
+            if (!supported)
+            {
+                await FloatingMessage.Error("Este navegador no soporta notificaciones Web Push (en iPhone instala primero en Pantalla de Inicio).");
+                return;
+            }
+
+            var vapidResp = await Api.GetVapidPublicKeyAsync();
+            if (!vapidResp.IsSuccess || vapidResp.Value == null || !vapidResp.Value.Habilitado)
+            {
+                await FloatingMessage.Error(vapidResp.Message ?? "El servidor aún no tiene configuradas las llaves VAPID.");
+                return;
+            }
+
+            var sub = await JS.InvokeAsync<PushSubJs>("notificacionesHelper.suscribir", vapidResp.Value.PublicKey);
+
+            var resp = await Api.SuscribirPushAsync(new PushSuscribirDTO
+            {
+                Endpoint = sub.Endpoint,
+                P256dh = sub.P256dh,
+                Auth = sub.Auth,
+                NombreDispositivo = string.IsNullOrWhiteSpace(_nombreDispositivo) ? "Mi Dispositivo" : _nombreDispositivo.Trim()
+            });
+
+            if (resp.IsSuccess)
+            {
+                await FloatingMessage.Success(resp.Message ?? "Notificaciones activadas.");
+                await CargarDispositivosAsync();
+                await OnChanged.InvokeAsync();
+            }
+            else
+            {
+                await FloatingMessage.Error(resp.Message ?? "No se pudo guardar la suscripción.");
+            }
+        }
+        catch (Exception ex)
+        {
+            await FloatingMessage.Error($"No se pudieron activar las notificaciones: {ex.Message}");
+        }
+        finally
+        {
+            _ocupado = false;
+        }
+    }
+
+    private async Task Eliminar(int id)
+    {
+        var resp = await Api.EliminarDispositivoPushAsync(id);
+        if (resp.IsSuccess)
+        {
+            await FloatingMessage.Success("Notificaciones desactivadas en ese dispositivo.");
+            await CargarDispositivosAsync();
+            await OnChanged.InvokeAsync();
+        }
+        else
+        {
+            await FloatingMessage.Error(resp.Message ?? "No se pudo desactivar.");
+        }
+    }
+
+    private async Task Cerrar() => await OnClose.InvokeAsync();
+
+    private class PushSubJs
+    {
+        public string Endpoint { get; set; } = string.Empty;
+        public string P256dh { get; set; } = string.Empty;
+        public string Auth { get; set; } = string.Empty;
+    }
+}

@@ -41,7 +41,7 @@
                     <label for="loginUser">Usuario</label>
                     <div class="input-icon-wrap">
                         <i class="fa fa-user"></i>
-                        <input id="loginUser" type="text" class="input-ctrl" @bind="_loginModel.UserName" placeholder="daniel o esposa" disabled="@_isProcessing" />
+                        <input id="loginUser" type="text" class="input-ctrl" @bind="_loginModel.UserName" disabled="@_isProcessing" />
                     </div>
                     <ValidationMessage For="@(() => _loginModel.UserName)" class="text-danger small" />
                 </div>
@@ -50,7 +50,7 @@
                     <label for="loginPass">Contraseña</label>
                     <div class="input-icon-wrap">
                         <i class="fa fa-lock"></i>
-                        <input id="loginPass" type="password" class="input-ctrl" @bind="_loginModel.Password" placeholder="••••••••" disabled="@_isProcessing" />
+                        <input id="loginPass" type="password" class="input-ctrl" @bind="_loginModel.Password" disabled="@_isProcessing" />
                     </div>
                     <ValidationMessage For="@(() => _loginModel.Password)" class="text-danger small" />
                 </div>
