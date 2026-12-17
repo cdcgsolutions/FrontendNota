@@ -75,30 +75,16 @@
     <div class="workspace">
         <!-- Mobile Topbar -->
         <header class="mobile-topbar">
-            <div class="rail-brand" style="padding:0;">
+            <div class="mobile-topbar-brand">
                 <div class="brand-mark brand-mark-sm"><i class="fa fa-check-double"></i></div>
-                <div class="brand-title" style="font-size:16px;">Mis Notas · @(_perfil?.Nombre ?? "")</div>
+                <div class="mobile-topbar-text">
+                    <div class="mobile-topbar-title">Mis Notas</div>
+                    <div class="mobile-topbar-sub">Hola, @PrimerNombre(_perfil?.Nombre)</div>
+                </div>
             </div>
-            <div class="mobile-topbar-actions">
-                <button type="button"
-                        class="mini-pill-btn @(_perfil?.TieneHuellaActiva == true ? "bio-on" : "")"
-                        @onclick="() => _mostrarModalHuella = true"
-                        title="Huella digital">
-                    <i class="fa fa-fingerprint"></i>
-                </button>
-                <button type="button"
-                        class="mini-pill-btn @(_perfil?.TieneNotificacionesActivas == true ? "bio-on" : "")"
-                        @onclick="() => _mostrarModalNotificaciones = true"
-                        title="Notificaciones">
-                    <i class="fa fa-bell"></i>
-                </button>
-                <button type="button" class="mini-pill-btn" @onclick="ToggleTema" title="Cambiar tema">
-                    <i class="fa @(_esOscuro ? "fa-sun" : "fa-moon")"></i>
-                </button>
-                <button type="button" class="mini-pill-btn" @onclick="Salir" title="Cerrar sesión">
-                    <i class="fa fa-right-from-bracket"></i>
-                </button>
-            </div>
+            <button type="button" class="mobile-theme-btn" @onclick="ToggleTema" title="Cambiar tema">
+                <i class="fa @(_esOscuro ? "fa-sun" : "fa-moon")"></i>
+            </button>
         </header>
 
         <div class="workspace-inner">
@@ -133,6 +119,18 @@
                         <i class="fa fa-bars"></i>
                     </button>
                 </div>
+            </div>
+
+            <div class="mobile-filter-chips">
+                <button type="button" class="filter-chip @(_vistaActual == "pinned" ? "active" : "")" @onclick='() => CambiarVista(_vistaActual == "pinned" ? "all" : "pinned")'>
+                    <i class="fa fa-thumbtack"></i> Fijadas
+                </button>
+                <button type="button" class="filter-chip @(_vistaActual == "checklist" ? "active" : "")" @onclick='() => CambiarVista(_vistaActual == "checklist" ? "all" : "checklist")'>
+                    <i class="fa fa-list-check"></i> Checklists
+                </button>
+                <button type="button" class="filter-chip @(_vistaActual == "note" ? "active" : "")" @onclick='() => CambiarVista(_vistaActual == "note" ? "all" : "note")'>
+                    <i class="fa fa-note-sticky"></i> Notas
+                </button>
             </div>
 
             @if (_cargando)
@@ -189,24 +187,78 @@
         </div>
     </div>
 
-    <!-- Mobile PWA Bottom Nav -->
+    <!-- Mobile PWA Bottom Nav (2 + [+] + 2) -->
     <nav class="mobile-bottom-nav">
-        <button type="button" class="mob-nav-btn @(_vistaActual == "all" ? "active" : "")" @onclick='() => CambiarVista("all")'>
+        <button type="button" class="mob-nav-btn @(!_mostrarSheetAjustes && _vistaActual == "all" ? "active" : "")" @onclick='() => { _mostrarSheetAjustes = false; CambiarVista("all"); }'>
             <i class="fa fa-layer-group"></i><span>Todas</span>
         </button>
-        <button type="button" class="mob-nav-btn @(_vistaActual == "mine" ? "active" : "")" @onclick='() => CambiarVista("mine")'>
+        <button type="button" class="mob-nav-btn @(!_mostrarSheetAjustes && _vistaActual == "mine" ? "active" : "")" @onclick='() => { _mostrarSheetAjustes = false; CambiarVista("mine"); }'>
             <i class="fa fa-lock"></i><span>Mías</span>
         </button>
-        <button type="button" class="mob-fab" @onclick="() => AbrirModal(null, true)" title="Nueva Checklist">
+        <button type="button" class="mob-fab" @onclick="() => { _mostrarSheetAjustes = false; AbrirModal(null, true); }" title="Nueva Checklist">
             <i class="fa fa-plus"></i>
         </button>
-        <button type="button" class="mob-nav-btn @(_vistaActual == "sharedWithMe" ? "active" : "")" @onclick='() => CambiarVista("sharedWithMe")'>
+        <button type="button" class="mob-nav-btn @(!_mostrarSheetAjustes && _vistaActual == "sharedWithMe" ? "active" : "")" @onclick='() => { _mostrarSheetAjustes = false; CambiarVista("sharedWithMe"); }'>
             <i class="fa fa-user-group"></i><span>Compartidas</span>
         </button>
-        <button type="button" class="mob-nav-btn @(_vistaActual == "pinned" ? "active" : "")" @onclick='() => CambiarVista("pinned")'>
-            <i class="fa fa-thumbtack"></i><span>Fijadas</span>
+        <button type="button" class="mob-nav-btn @(_mostrarSheetAjustes ? "active" : "")" @onclick="() => _mostrarSheetAjustes = !_mostrarSheetAjustes">
+            <i class="fa fa-sliders"></i><span>Ajustes</span>
         </button>
     </nav>
+
+    @if (_mostrarSheetAjustes)
+    {
+        <div class="sheet-backdrop" @onclick="() => _mostrarSheetAjustes = false">
+            <div class="sheet-panel" @onclick:stopPropagation="true">
+                <div class="sheet-handle"></div>
+
+                <div class="sheet-user">
+                    <div class="sheet-user-icon"><i class="fa fa-circle-user"></i></div>
+                    <div>
+                        <div class="sheet-user-name">@(_perfil?.Nombre ?? "Usuario")</div>
+                        <div class="sheet-user-sub">@@@(_perfil?.NombreUsuario ?? "")</div>
+                    </div>
+                </div>
+
+                <div class="sheet-list">
+                    <button type="button" class="sheet-row" @onclick="AbrirHuellaDesdeSheet">
+                        <span class="sheet-row-left">
+                            <i class="fa fa-fingerprint"></i>
+                            <span>Huella Digital</span>
+                        </span>
+                        <span class="sheet-badge @(_perfil?.TieneHuellaActiva == true ? "on" : "")">
+                            @(_perfil?.TieneHuellaActiva == true ? "Activa" : "Configurar")
+                        </span>
+                    </button>
+
+                    <button type="button" class="sheet-row" @onclick="AbrirNotificacionesDesdeSheet">
+                        <span class="sheet-row-left">
+                            <i class="fa fa-bell"></i>
+                            <span>Notificaciones Push</span>
+                        </span>
+                        <span class="sheet-badge @(_perfil?.TieneNotificacionesActivas == true ? "on" : "")">
+                            @(_perfil?.TieneNotificacionesActivas == true ? "Activas" : "Activar")
+                        </span>
+                    </button>
+
+                    <button type="button" class="sheet-row" @onclick="ToggleTema">
+                        <span class="sheet-row-left">
+                            <i class="fa @(_esOscuro ? "fa-sun" : "fa-moon")"></i>
+                            <span>Apariencia</span>
+                        </span>
+                        <span class="sheet-badge">@(_esOscuro ? "Modo Oscuro" : "Modo Claro")</span>
+                    </button>
+
+                    <button type="button" class="sheet-row danger" @onclick="Salir">
+                        <span class="sheet-row-left">
+                            <i class="fa fa-right-from-bracket"></i>
+                            <span>Cerrar sesión</span>
+                        </span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
 </div>
 
 <ModalNota Visible="@_mostrarModalNota"
@@ -255,6 +307,7 @@
     private bool _modalDefaultChecklist = true;
     private bool _mostrarModalHuella = false;
     private bool _mostrarModalNotificaciones = false;
+    private bool _mostrarSheetAjustes = false;
     private HubConnection? _hubConnection;
 
     private IEnumerable<NotaDTO> NotasFiltradas
@@ -530,9 +583,29 @@
 
     private async Task Salir() => await OnLogout.InvokeAsync();
 
+    private void AbrirHuellaDesdeSheet()
+    {
+        _mostrarSheetAjustes = false;
+        _mostrarModalHuella = true;
+    }
+
+    private void AbrirNotificacionesDesdeSheet()
+    {
+        _mostrarSheetAjustes = false;
+        _mostrarModalNotificaciones = true;
+    }
+
+    private static string PrimerNombre(string? nombreCompleto)
+    {
+        if (string.IsNullOrWhiteSpace(nombreCompleto)) return "Usuario";
+        var partes = nombreCompleto.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return partes.Length > 0 ? partes[0] : nombreCompleto.Trim();
+    }
+
     private static string TiempoRelativo(DateTime fecha)
     {
-        var mins = (int)Math.Max(0, (DateTime.Now - fecha).TotalMinutes);
+        var ahoraBolivia = DateTime.UtcNow.AddHours(-4);
+        var mins = (int)Math.Max(0, (ahoraBolivia - fecha).TotalMinutes);
         if (mins < 1) return "Ahora";
         if (mins < 60) return $"Hace {mins} min";
         var horas = mins / 60;
