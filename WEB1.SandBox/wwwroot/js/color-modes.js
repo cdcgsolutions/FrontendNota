@@ -87,6 +87,10 @@ function getPreferredTheme() {
     return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
+function getcurrenttheme() {
+    return document.documentElement.getAttribute('data-bs-theme') || 'light';
+}
+
 function settheme(theme) {
     const setStoredTheme = theme => localStorage.setItem('theme', theme)
    // const getStoredTheme = () => localStorage.getItem('theme')
@@ -96,6 +100,11 @@ function settheme(theme) {
         theme = getPreferredTheme();
     var main = document.querySelector("html");
     main.setAttribute('data-bs-theme', theme);
+
+    var metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+        metaTheme.setAttribute('content', theme === 'dark' ? '#182328' : '#0F766E');
+    }
 
     return theme;
 }

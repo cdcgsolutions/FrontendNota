@@ -1,0 +1,560 @@
+@inject DataMasterApi Api
+@inject FloatingMessage FloatingMessage
+@inject IJSRuntime JS
+
+<div class="notas-shell">
+    <!-- Desktop Left Rail -->
+    <aside class="rail">
+        <div class="rail-brand">
+            <div class="brand-mark"><i class="fa fa-check-double"></i></div>
+            <div>
+                <div class="brand-title">Mis Notas</div>
+                <div class="brand-sub">Bloc &amp; Checklists</div>
+            </div>
+        </div>
+
+        <button type="button" class="btn-primary-notas" @onclick="() => AbrirModal(null, true)">
+            <i class="fa fa-plus"></i> Nueva Checklist / Nota
+        </button>
+
+        <div>
+            <div class="rail-section-label">Vistas</div>
+            <div class="nav-stack">
+                @foreach (var v in _vistas)
+                {
+                    <button type="button"
+                            class="nav-btn @(_vistaActual == v.Id ? "active" : "")"
+                            @onclick="() => CambiarVista(v.Id)">
+                        <i class="fa @v.Icon"></i>
+                        <span>@v.Label</span>
+                        <span class="nav-count">@ContarVista(v.Id)</span>
+                    </button>
+                }
+            </div>
+        </div>
+
+        <div class="rail-footer">
+            <div class="user-row">
+                <div class="user-row-left">
+                    <i class="fa fa-circle-user"></i>
+                    <span>@(_perfil?.Nombre ?? "Usuario")</span>
+                </div>
+                <button type="button" class="icon-action" @onclick="Salir" title="Cerrar sesión">
+                    <i class="fa fa-right-from-bracket"></i>
+                </button>
+            </div>
+
+            <div class="rail-actions">
+                <button type="button"
+                        class="mini-pill-btn @(_perfil?.TieneHuellaActiva == true ? "bio-on" : "")"
+                        @onclick="() => _mostrarModalHuella = true"
+                        title="Configurar huella digital">
+                    <i class="fa fa-fingerprint"></i>
+                    <span>@(_perfil?.TieneHuellaActiva == true ? "Huella OK" : "Huella")</span>
+                </button>
+
+                <button type="button" class="mini-pill-btn" @onclick="ToggleTema" title="Cambiar tema">
+                    <i class="fa @(_esOscuro ? "fa-sun" : "fa-moon")"></i>
+                    <span>@(_esOscuro ? "Claro" : "Oscuro")</span>
+                </button>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="workspace">
+        <!-- Mobile Topbar -->
+        <header class="mobile-topbar">
+            <div class="rail-brand" style="padding:0;">
+                <div class="brand-mark brand-mark-sm"><i class="fa fa-check-double"></i></div>
+                <div class="brand-title" style="font-size:16px;">Mis Notas · @(_perfil?.Nombre ?? "")</div>
+            </div>
+            <div class="mobile-topbar-actions">
+                <button type="button"
+                        class="mini-pill-btn @(_perfil?.TieneHuellaActiva == true ? "bio-on" : "")"
+                        @onclick="() => _mostrarModalHuella = true">
+                    <i class="fa fa-fingerprint"></i>
+                </button>
+                <button type="button" class="mini-pill-btn" @onclick="ToggleTema">
+                    <i class="fa @(_esOscuro ? "fa-sun" : "fa-moon")"></i>
+                </button>
+                <button type="button" class="mini-pill-btn" @onclick="Salir">
+                    <i class="fa fa-right-from-bracket"></i>
+                </button>
+            </div>
+        </header>
+
+        <div class="workspace-inner">
+            <div class="top-controls">
+                <div class="view-heading">
+                    <h2>@ObtenerTituloVista()</h2>
+                    <p>Tus checklists privados y los que compartieron contigo</p>
+                </div>
+                <div class="quick-ctas">
+                    <button type="button" class="btn-secondary-notas" @onclick="() => AbrirModal(null, false)">
+                        <i class="fa fa-note-sticky"></i> Nota rápida
+                    </button>
+                    <button type="button" class="btn-primary-notas" @onclick="() => AbrirModal(null, true)">
+                        <i class="fa fa-list-check"></i> Nueva Checklist
+                    </button>
+                </div>
+            </div>
+
+            <div class="search-toolbar">
+                <div class="search-box">
+                    <i class="fa fa-magnifying-glass"></i>
+                    <input type="text"
+                           @bind="_busqueda"
+                           @bind:event="oninput"
+                           placeholder="Buscar por título, nota o ítem del checklist..." />
+                </div>
+                <div class="layout-toggle">
+                    <button type="button" class="@(!_listaCompacta ? "active" : "")" @onclick="() => _listaCompacta = false" title="Cuadrícula">
+                        <i class="fa fa-grip"></i>
+                    </button>
+                    <button type="button" class="@(_listaCompacta ? "active" : "")" @onclick="() => _listaCompacta = true" title="Lista compacta">
+                        <i class="fa fa-bars"></i>
+                    </button>
+                </div>
+            </div>
+
+            @if (_cargando)
+            {
+                <div class="empty-box">
+                    <i class="fa fa-spinner fa-spin" style="font-size:22px; margin-bottom:8px; display:block;"></i>
+                    Cargando tus notas...
+                </div>
+            }
+            else if (!NotasFiltradas.Any())
+            {
+                <div class="empty-box">
+                    <i class="fa fa-list-check" style="font-size:24px; margin-bottom:8px; display:block;"></i>
+                    No hay notas en esta vista. Crea una nueva lista o cambia el filtro.
+                </div>
+            }
+            else
+            {
+                var fijadas = NotasFiltradas.Where(n => n.EsFijada).ToList();
+                var otras = NotasFiltradas.Where(n => !n.EsFijada).ToList();
+                var gridCls = _listaCompacta ? "cards-grid compact-list" : "cards-grid";
+
+                @if (fijadas.Count > 0 && _vistaActual != "pinned")
+                {
+                    <div class="section-title"><i class="fa fa-thumbtack"></i> Fijadas</div>
+                    <div class="@gridCls">
+                        @foreach (var nota in fijadas)
+                        {
+                            @RenderCard(nota)
+                        }
+                    </div>
+
+                    @if (otras.Count > 0)
+                    {
+                        <div class="section-title"><i class="fa fa-layer-group"></i> Otras</div>
+                        <div class="@gridCls">
+                            @foreach (var nota in otras)
+                            {
+                                @RenderCard(nota)
+                            }
+                        </div>
+                    }
+                }
+                else
+                {
+                    <div class="@gridCls">
+                        @foreach (var nota in NotasFiltradas)
+                        {
+                            @RenderCard(nota)
+                        }
+                    </div>
+                }
+            }
+        </div>
+    </div>
+
+    <!-- Mobile PWA Bottom Nav -->
+    <nav class="mobile-bottom-nav">
+        <button type="button" class="mob-nav-btn @(_vistaActual == "all" ? "active" : "")" @onclick='() => CambiarVista("all")'>
+            <i class="fa fa-layer-group"></i><span>Todas</span>
+        </button>
+        <button type="button" class="mob-nav-btn @(_vistaActual == "mine" ? "active" : "")" @onclick='() => CambiarVista("mine")'>
+            <i class="fa fa-lock"></i><span>Mías</span>
+        </button>
+        <button type="button" class="mob-fab" @onclick="() => AbrirModal(null, true)" title="Nueva Checklist">
+            <i class="fa fa-plus"></i>
+        </button>
+        <button type="button" class="mob-nav-btn @(_vistaActual == "sharedWithMe" ? "active" : "")" @onclick='() => CambiarVista("sharedWithMe")'>
+            <i class="fa fa-user-group"></i><span>Compartidas</span>
+        </button>
+        <button type="button" class="mob-nav-btn @(_vistaActual == "pinned" ? "active" : "")" @onclick='() => CambiarVista("pinned")'>
+            <i class="fa fa-thumbtack"></i><span>Fijadas</span>
+        </button>
+    </nav>
+</div>
+
+<ModalNota Visible="@_mostrarModalNota"
+           NotaEditar="@_notaSeleccionada"
+           DefaultChecklist="@_modalDefaultChecklist"
+           Destinatarios="@(_perfil?.Destinatarios ?? new())"
+           OnClose="() => _mostrarModalNota = false"
+           OnSaved="OnNotaGuardada" />
+
+<ModalDispositivos Visible="@_mostrarModalHuella"
+                   OnClose="() => _mostrarModalHuella = false"
+                   OnChanged="CargarPerfilAsync" />
+
+@code {
+    [Parameter] public EventCallback OnLogout { get; set; }
+
+    private record VistaNav(string Id, string Label, string Icon);
+
+    private readonly List<VistaNav> _vistas = new()
+    {
+        new("all", "Todas", "fa-layer-group"),
+        new("mine", "Solo mías", "fa-lock"),
+        new("sharedWithMe", "Compartidas", "fa-user-group"),
+        new("checklist", "Checklists", "fa-list-check"),
+        new("note", "Notas rápidas", "fa-note-sticky"),
+        new("pinned", "Fijadas", "fa-thumbtack")
+    };
+
+    private UserProfileDTO? _perfil;
+    private List<NotaDTO> _notas = new();
+    private Dictionary<int, string> _inlineInputs = new();
+    private readonly HashSet<int> _enviandoInline = new();
+
+    private string _vistaActual = "all";
+    private string _busqueda = string.Empty;
+    private bool _listaCompacta = false;
+    private bool _cargando = true;
+    private bool _esOscuro = false;
+
+    private bool _mostrarModalNota = false;
+    private NotaDTO? _notaSeleccionada;
+    private bool _modalDefaultChecklist = true;
+    private bool _mostrarModalHuella = false;
+
+    private IEnumerable<NotaDTO> NotasFiltradas
+    {
+        get
+        {
+            IEnumerable<NotaDTO> query = _notas;
+
+            query = _vistaActual switch
+            {
+                "mine" => query.Where(n => n.EsMia),
+                "sharedWithMe" => query.Where(n => !n.EsMia),
+                "checklist" => query.Where(n => n.EsChecklist),
+                "note" => query.Where(n => !n.EsChecklist),
+                "pinned" => query.Where(n => n.EsFijada),
+                _ => query
+            };
+
+            if (!string.IsNullOrWhiteSpace(_busqueda))
+            {
+                var term = _busqueda.Trim().ToLowerInvariant();
+                query = query.Where(n =>
+                    n.Titulo.ToLowerInvariant().Contains(term) ||
+                    (!string.IsNullOrEmpty(n.Contenido) && n.Contenido.ToLowerInvariant().Contains(term)) ||
+                    n.Items.Any(i => i.Texto.ToLowerInvariant().Contains(term)));
+            }
+
+            return query;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Task.WhenAll(CargarPerfilAsync(), CargarNotasAsync());
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                var current = await JS.InvokeAsync<string>("getcurrenttheme");
+                _esOscuro = current == "dark";
+                StateHasChanged();
+            }
+            catch { }
+        }
+    }
+
+    private async Task CargarPerfilAsync()
+    {
+        var resp = await Api.GetMeAsync();
+        if (resp.IsSuccess && resp.Value != null)
+        {
+            _perfil = resp.Value;
+        }
+    }
+
+    private async Task CargarNotasAsync()
+    {
+        _cargando = true;
+        var resp = await Api.GetNotasPaginadoAsync(1, 100, "all", null);
+        if (resp.IsSuccess && resp.Value?.value != null)
+        {
+            _notas = resp.Value.value;
+        }
+        else if (!resp.IsSuccess && !string.IsNullOrWhiteSpace(resp.Message))
+        {
+            await FloatingMessage.Error(resp.Message);
+        }
+        _cargando = false;
+    }
+
+    private int ContarVista(string vistaId) => vistaId switch
+    {
+        "mine" => _notas.Count(n => n.EsMia),
+        "sharedWithMe" => _notas.Count(n => !n.EsMia),
+        "checklist" => _notas.Count(n => n.EsChecklist),
+        "note" => _notas.Count(n => !n.EsChecklist),
+        "pinned" => _notas.Count(n => n.EsFijada),
+        _ => _notas.Count
+    };
+
+    private string ObtenerTituloVista() =>
+        _vistas.FirstOrDefault(v => v.Id == _vistaActual)?.Label ?? "Todas";
+
+    private void CambiarVista(string vista) => _vistaActual = vista;
+
+    private void AbrirModal(NotaDTO? nota, bool defaultChecklist)
+    {
+        _notaSeleccionada = nota;
+        _modalDefaultChecklist = defaultChecklist;
+        _mostrarModalNota = true;
+    }
+
+    private async Task OnNotaGuardada()
+    {
+        _mostrarModalNota = false;
+        await CargarNotasAsync();
+    }
+
+    private async Task ToggleItem(NotaDTO nota, NotaItemDTO item)
+    {
+        if (!nota.PuedoEditar)
+        {
+            await FloatingMessage.Warning("Esta lista es de solo lectura.");
+            return;
+        }
+
+        item.Completado = !item.Completado;
+        var resp = await Api.AccionRapidaNotaAsync(new NotaAccionRapidaDTO
+        {
+            NotaId = nota.Id,
+            ToggleItemId = item.Id
+        });
+
+        if (resp.IsSuccess && resp.Value != null)
+        {
+            ReemplazarNota(resp.Value);
+        }
+        else
+        {
+            item.Completado = !item.Completado;
+            await FloatingMessage.Error(resp.Message ?? "No se pudo actualizar el ítem.");
+        }
+    }
+
+    private async Task ToggleFijar(NotaDTO nota)
+    {
+        var resp = await Api.AccionRapidaNotaAsync(new NotaAccionRapidaDTO
+        {
+            NotaId = nota.Id,
+            ToggleFijar = true
+        });
+
+        if (resp.IsSuccess && resp.Value != null)
+        {
+            ReemplazarNota(resp.Value);
+        }
+        else
+        {
+            await FloatingMessage.Error(resp.Message ?? "No se pudo fijar/desfijar.");
+        }
+    }
+
+    private string GetInlineInput(int notaId) =>
+        _inlineInputs.TryGetValue(notaId, out var val) ? val : string.Empty;
+
+    private void SetInlineInput(int notaId, string? val) =>
+        _inlineInputs[notaId] = val ?? string.Empty;
+
+    private async Task AgregarItemRapidoAsync(NotaDTO nota)
+    {
+        if (_enviandoInline.Contains(nota.Id)) return;
+
+        var texto = GetInlineInput(nota.Id).Trim();
+        if (string.IsNullOrWhiteSpace(texto)) return;
+
+        _enviandoInline.Add(nota.Id);
+        _inlineInputs[nota.Id] = string.Empty;
+
+        try
+        {
+            var resp = await Api.AccionRapidaNotaAsync(new NotaAccionRapidaDTO
+            {
+                NotaId = nota.Id,
+                NuevoItemTexto = texto
+            });
+
+            if (resp.IsSuccess && resp.Value != null)
+            {
+                ReemplazarNota(resp.Value);
+            }
+            else
+            {
+                _inlineInputs[nota.Id] = texto;
+                await FloatingMessage.Error(resp.Message ?? "No se pudo agregar el ítem.");
+            }
+        }
+        finally
+        {
+            _enviandoInline.Remove(nota.Id);
+        }
+    }
+
+    private void ReemplazarNota(NotaDTO actualizada)
+    {
+        var idx = _notas.FindIndex(n => n.Id == actualizada.Id);
+        if (idx >= 0) _notas[idx] = actualizada;
+    }
+
+    private async Task ToggleTema()
+    {
+        _esOscuro = !_esOscuro;
+        var next = _esOscuro ? "dark" : "light";
+        try { await JS.InvokeVoidAsync("settheme", next); } catch { }
+        StateHasChanged();
+    }
+
+    private async Task Salir() => await OnLogout.InvokeAsync();
+
+    private static string TiempoRelativo(DateTime fecha)
+    {
+        var mins = (int)Math.Max(0, (DateTime.Now - fecha).TotalMinutes);
+        if (mins < 1) return "Ahora";
+        if (mins < 60) return $"Hace {mins} min";
+        var horas = mins / 60;
+        if (horas < 24) return $"Hace {horas} h";
+        return $"Hace {horas / 24} d";
+    }
+
+    private RenderFragment RenderCard(NotaDTO n) => __builder =>
+    {
+        var total = n.Items.Count;
+        var done = n.Items.Count(i => i.Completado);
+        var pct = total > 0 ? (int)Math.Round(done * 100.0 / total) : 0;
+
+        <article class="note-card">
+            <div class="card-top">
+                <div class="card-title-wrap" @onclick="() => { if (n.PuedoEditar) AbrirModal(n, n.EsChecklist); }">
+                    <span class="type-badge">
+                        <i class="fa @(n.EsChecklist ? "fa-list-check" : "fa-note-sticky")"></i>
+                    </span>
+                    <h3 class="card-title">@n.Titulo</h3>
+                </div>
+                <div class="card-btns">
+                    @if (n.EsMia)
+                    {
+                        <button type="button"
+                                class="icon-action @(n.EsFijada ? "pinned" : "")"
+                                @onclick="() => ToggleFijar(n)"
+                                title="@(n.EsFijada ? "Desfijar" : "Fijar")">
+                            <i class="fa fa-thumbtack"></i>
+                        </button>
+                    }
+                    @if (n.PuedoEditar)
+                    {
+                        <button type="button"
+                                class="icon-action"
+                                @onclick="() => AbrirModal(n, n.EsChecklist)"
+                                title="Editar o compartir">
+                            <i class="fa fa-pen"></i>
+                        </button>
+                    }
+                </div>
+            </div>
+
+            @if (n.EsChecklist)
+            {
+                <div class="checklist-stack">
+                    @foreach (var it in n.Items)
+                    {
+                        <div class="check-row @(it.Completado ? "done" : "") @(n.PuedoEditar ? "" : "readonly")"
+                             @onclick="() => ToggleItem(n, it)">
+                            <span class="check-sq">
+                                @if (it.Completado)
+                                {
+                                    <i class="fa fa-check"></i>
+                                }
+                            </span>
+                            <span class="check-txt">@it.Texto</span>
+                        </div>
+                    }
+                    @if (n.PuedoEditar)
+                    {
+                        var textoInline = GetInlineInput(n.Id);
+                        var enviando = _enviandoInline.Contains(n.Id);
+                        <form class="inline-add" @onsubmit="() => AgregarItemRapidoAsync(n)" @onsubmit:preventDefault>
+                            <input type="text"
+                                   value="@textoInline"
+                                   @oninput="e => SetInlineInput(n.Id, e.Value?.ToString())"
+                                   enterkeyhint="done"
+                                   placeholder="Agregar ítem..."
+                                   disabled="@enviando" />
+                            <button type="submit"
+                                    class="inline-add-btn @(string.IsNullOrWhiteSpace(textoInline) ? "" : "ready")"
+                                    disabled="@(string.IsNullOrWhiteSpace(textoInline) || enviando)"
+                                    title="Agregar ítem">
+                                <i class="fa @(enviando ? "fa-spinner fa-spin" : "fa-plus")"></i>
+                                <span>Agregar</span>
+                            </button>
+                        </form>
+                    }
+                </div>
+
+                @if (total > 0)
+                {
+                    <div class="progress-line">
+                        <div class="progress-track">
+                            <div class="progress-fill" style="width:@(pct)%"></div>
+                        </div>
+                        <span>@done/@total</span>
+                    </div>
+                }
+            }
+            else
+            {
+                <p class="note-text" @onclick="() => { if (n.PuedoEditar) AbrirModal(n, false); }">@n.Contenido</p>
+            }
+
+            <div class="card-foot">
+                <span class="time-label">
+                    <i class="fa fa-clock"></i> @TiempoRelativo(n.FechaActualizacion ?? n.FechaCreacion)
+                </span>
+
+                @if (!n.EsMia)
+                {
+                    <span class="state-incoming">
+                        <i class="fa fa-user-group"></i> @n.UsuarioCreadorNombre te compartió
+                    </span>
+                }
+                else if (n.CompartidaConIds.Count > 0)
+                {
+                    <span class="state-shared">
+                        <i class="fa fa-share-nodes"></i> Se compartió a @(n.CompartidaConNombre ?? "pareja")
+                    </span>
+                }
+                else
+                {
+                    <span><i class="fa fa-lock"></i> Privada</span>
+                }
+            </div>
+        </article>
+    };
+}

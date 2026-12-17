@@ -1,0 +1,151 @@
+@inject DataMasterApi Api
+@inject FloatingMessage FloatingMessage
+@inject IJSRuntime JS
+
+@if (Visible)
+{
+    <div class="bio-backdrop" @onclick="Cerrar">
+        <div class="bio-modal" @onclick:stopPropagation="true">
+            <div class="bio-head">
+                <h3><i class="fa fa-fingerprint" style="color:var(--mb-primary);"></i> Huella Digital en este Dispositivo</h3>
+                <button type="button" class="bio-icon-btn" @onclick="Cerrar">
+                    <i class="fa fa-xmark"></i>
+                </button>
+            </div>
+
+            <div class="bio-body">
+                <p class="bio-desc">
+                    Activa la huella digital de este celular o computadora para entrar rápido sin escribir tu contraseña (requiere HTTPS o localhost).
+                </p>
+
+                <div class="bio-add-box">
+                    <input type="text" class="bio-input" @bind="_nombreDispositivo" placeholder="Nombre (ej. Celular Daniel)" disabled="@_ocupado" />
+                    <button type="button" class="bio-btn-primary" @onclick="RegistrarEsteDispositivo" disabled="@_ocupado">
+                        <i class="fa fa-fingerprint"></i> @(_ocupado ? "Activando..." : "Activar aquí")
+                    </button>
+                </div>
+
+                @if (_cargando)
+                {
+                    <div class="bio-empty">Cargando dispositivos...</div>
+                }
+                else if (_dispositivos.Count == 0)
+                {
+                    <div class="bio-empty">Aún no tienes dispositivos con huella registrada.</div>
+                }
+                else
+                {
+                    <div class="bio-list">
+                        @foreach (var d in _dispositivos)
+                        {
+                            <div class="bio-item">
+                                <div>
+                                    <div class="bio-item-name"><i class="fa fa-mobile-screen-button"></i> @(d.NombreDispositivo ?? "Dispositivo")</div>
+                                    <div class="bio-item-meta">
+                                        Registrado: @d.FechaCreacion.ToString("dd/MM/yyyy")
+                                        @(d.UltimoUso.HasValue ? $" · Último uso: {d.UltimoUso.Value:dd/MM/yyyy HH:mm}" : "")
+                                    </div>
+                                </div>
+                                <button type="button" class="bio-icon-btn danger" @onclick="() => Eliminar(d.Id)" title="Desactivar huella">
+                                    <i class="fa fa-trash"></i>
+                                </button>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private List<DispositivoBiometricoDTO> _dispositivos = new();
+    private string _nombreDispositivo = "Mi Celular";
+    private bool _cargando = false;
+    private bool _ocupado = false;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Visible)
+        {
+            await CargarDispositivosAsync();
+        }
+    }
+
+    private async Task CargarDispositivosAsync()
+    {
+        _cargando = true;
+        var resp = await Api.GetMisDispositivosAsync();
+        _dispositivos = resp.IsSuccess && resp.Value != null ? resp.Value : new();
+        _cargando = false;
+    }
+
+    private async Task RegistrarEsteDispositivo()
+    {
+        _ocupado = true;
+        try
+        {
+            var supported = await JS.InvokeAsync<bool>("biometriaHelper.isSupported");
+            if (!supported)
+            {
+                await FloatingMessage.Error("Tu navegador actual no soporta WebAuthn / huella digital.");
+                return;
+            }
+
+            var optResp = await Api.RegistrarHuellaOpcionesAsync();
+            if (!optResp.IsSuccess)
+            {
+                await FloatingMessage.Error(optResp.Message ?? "No se pudo iniciar el registro.");
+                return;
+            }
+
+            var attestation = await JS.InvokeAsync<System.Text.Json.JsonElement>("biometriaHelper.registrarHuella", optResp.Value);
+
+            var confResp = await Api.RegistrarHuellaConfirmarAsync(new BiometriaRegistrarConfirmarDTO
+            {
+                NombreDispositivo = string.IsNullOrWhiteSpace(_nombreDispositivo) ? "Mi Celular" : _nombreDispositivo.Trim(),
+                AttestationResponse = attestation
+            });
+
+            if (confResp.IsSuccess)
+            {
+                await FloatingMessage.Success(confResp.Message ?? "Huella activada.");
+                await CargarDispositivosAsync();
+                await OnChanged.InvokeAsync();
+            }
+            else
+            {
+                await FloatingMessage.Error(confResp.Message ?? "No se pudo confirmar la huella.");
+            }
+        }
+        catch (Exception ex)
+        {
+            await FloatingMessage.Error($"No se completó el registro: {ex.Message}");
+        }
+        finally
+        {
+            _ocupado = false;
+        }
+    }
+
+    private async Task Eliminar(int id)
+    {
+        var resp = await Api.EliminarDispositivoAsync(id);
+        if (resp.IsSuccess)
+        {
+            await FloatingMessage.Success("Dispositivo desactivado.");
+            await CargarDispositivosAsync();
+            await OnChanged.InvokeAsync();
+        }
+        else
+        {
+            await FloatingMessage.Error(resp.Message ?? "No se pudo desactivar.");
+        }
+    }
+
+    private async Task Cerrar() => await OnClose.InvokeAsync();
+}

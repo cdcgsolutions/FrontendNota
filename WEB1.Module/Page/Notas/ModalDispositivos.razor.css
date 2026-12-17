@@ -1,0 +1,134 @@
+.bio-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.55);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    z-index: 1050;
+}
+
+.bio-modal {
+    width: min(460px, 100%);
+    background: var(--notas-surface);
+    color: var(--notas-text);
+    border: 1px solid var(--notas-border);
+    border-radius: 18px;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.25);
+}
+
+.bio-head {
+    padding: 15px 18px;
+    border-bottom: 1px solid var(--notas-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.bio-head h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.bio-body {
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.bio-desc {
+    margin: 0;
+    font-size: 13px;
+    color: var(--notas-muted);
+    line-height: 1.5;
+}
+
+.bio-add-box {
+    display: flex;
+    gap: 8px;
+}
+
+.bio-input {
+    flex: 1;
+    background: var(--notas-subtle);
+    border: 1px solid var(--notas-border);
+    color: var(--notas-text);
+    border-radius: 10px;
+    padding: 9px 12px;
+    font-size: 13.5px;
+    outline: none;
+}
+
+.bio-btn-primary {
+    border: none;
+    background: var(--notas-primary-btn);
+    color: #FFFFFF;
+    border-radius: 10px;
+    padding: 9px 14px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+}
+
+.bio-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.bio-item {
+    background: var(--notas-subtle);
+    border: 1px solid var(--notas-border);
+    border-radius: 11px;
+    padding: 10px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.bio-item-name {
+    font-size: 13.5px;
+    font-weight: 700;
+}
+
+.bio-item-meta {
+    font-size: 11.5px;
+    color: var(--notas-soft);
+}
+
+.bio-icon-btn {
+    border: none;
+    background: transparent;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    cursor: pointer;
+    color: var(--notas-soft);
+}
+
+.bio-icon-btn.danger:hover {
+    color: var(--notas-danger);
+    background: var(--notas-danger-soft);
+}
+
+.bio-empty {
+    text-align: center;
+    padding: 16px;
+    font-size: 13px;
+    color: var(--notas-soft);
+    background: var(--notas-subtle);
+    border-radius: 10px;
+}
