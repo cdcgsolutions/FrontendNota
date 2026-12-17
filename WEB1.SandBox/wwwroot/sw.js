@@ -6,6 +6,26 @@ self.addEventListener("activate", (event) => {
     event.waitUntil(self.clients.claim());
 });
 
+self.addEventListener("fetch", (event) => {
+    if (event.request.method !== "GET") return;
+
+    const url = new URL(event.request.url);
+    if (url.origin !== self.location.origin) return;
+    if (url.pathname.startsWith("/_blazor") || url.pathname.startsWith("/_framework")) return;
+
+    event.respondWith(
+        fetch(event.request).catch(() => {
+            if (event.request.mode === "navigate") {
+                return new Response(
+                    "<!DOCTYPE html><html lang='es'><body style='font-family:sans-serif;background:#182328;color:#EDF3F5;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;padding:24px;'><div><h2>Sin conexión</h2><p>Conéctate a internet para sincronizar tus notas.</p></div></body></html>",
+                    { headers: { "Content-Type": "text/html; charset=utf-8" } }
+                );
+            }
+            return Response.error();
+        })
+    );
+});
+
 self.addEventListener("push", (event) => {
     let data = {
         title: "Mis Notas",
@@ -26,8 +46,8 @@ self.addEventListener("push", (event) => {
 
     const options = {
         body: data.body,
-        icon: "/favicon.png",
-        badge: "/favicon.png",
+        icon: "/icons/icon-192.png",
+        badge: "/icons/icon-192.png",
         tag: "mis-notas-push",
         renotify: true,
         data: { url: data.url }
