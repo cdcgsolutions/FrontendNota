@@ -110,7 +110,8 @@
                 @if (NotaEditar != null && _esMia)
                 {
                     <button type="button" class="btn-danger-notas" @onclick="Eliminar" disabled="@_guardando">
-                        <i class="fa fa-trash"></i> Eliminar
+                        <i class="fa @(NotaEditar.EstaArchivada ? "fa-trash" : "fa-box-archive")"></i>
+                        @(NotaEditar.EstaArchivada ? "Eliminar" : "Concluir")
                     </button>
                 }
                 else
@@ -264,7 +265,7 @@
             var resp = await Api.EliminarNotaAsync(NotaEditar.Id);
             if (resp.IsSuccess)
             {
-                await FloatingMessage.Success("Nota eliminada.");
+                await FloatingMessage.Success(resp.Message ?? "Nota movida al historial.");
                 await OnSaved.InvokeAsync();
             }
             else

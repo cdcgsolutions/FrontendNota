@@ -29,6 +29,8 @@ namespace WEB1.Module.DTOs
         public string? CompartidaConNombre { get; set; }
         public DateTime FechaCreacion { get; set; }
         public DateTime? FechaActualizacion { get; set; }
+        public DateTime? FechaArchivado { get; set; }
+        public bool EstaArchivada => FechaArchivado.HasValue;
         public List<NotaItemDTO> Items { get; set; } = new();
     }
 
@@ -57,5 +59,6 @@ namespace WEB1.Module.DTOs
         public string? NuevoItemTexto { get; set; }
 
         public bool ToggleFijar { get; set; }
+        public bool ToggleArchivar { get; set; }
     }
 }

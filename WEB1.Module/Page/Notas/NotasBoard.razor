@@ -91,7 +91,9 @@
             <div class="top-controls">
                 <div class="view-heading">
                     <h2>@ObtenerTituloVista()</h2>
-                    <p>Tus checklists privados y los que compartieron contigo</p>
+                    <p>@(_vistaActual == "history"
+                        ? "Notas concluidas guardadas 30 días antes de borrarse"
+                        : "Tus checklists privados y los que compartieron contigo")</p>
                 </div>
                 <div class="quick-ctas">
                     <button type="button" class="btn-secondary-notas" @onclick="() => AbrirModal(null, false)">
@@ -123,13 +125,24 @@
 
             <div class="mobile-filter-chips">
                 <button type="button" class="filter-chip @(_vistaActual == "pinned" ? "active" : "")" @onclick='() => CambiarVista(_vistaActual == "pinned" ? "all" : "pinned")'>
-                    <i class="fa fa-thumbtack"></i> Fijadas
+                    <i class="fa fa-thumbtack"></i>
+                    <span>Fijadas</span>
                 </button>
                 <button type="button" class="filter-chip @(_vistaActual == "checklist" ? "active" : "")" @onclick='() => CambiarVista(_vistaActual == "checklist" ? "all" : "checklist")'>
-                    <i class="fa fa-list-check"></i> Checklists
+                    <i class="fa fa-list-check"></i>
+                    <span>Checklists</span>
                 </button>
                 <button type="button" class="filter-chip @(_vistaActual == "note" ? "active" : "")" @onclick='() => CambiarVista(_vistaActual == "note" ? "all" : "note")'>
-                    <i class="fa fa-note-sticky"></i> Notas
+                    <i class="fa fa-note-sticky"></i>
+                    <span>Notas</span>
+                </button>
+                <button type="button" class="filter-chip @(_vistaActual == "history" ? "active" : "")" @onclick='() => CambiarVista(_vistaActual == "history" ? "all" : "history")'>
+                    <i class="fa fa-clock-rotate-left"></i>
+                    <span>Historial</span>
+                    @if (_historial.Count > 0)
+                    {
+                        <span class="chip-badge">@_historial.Count</span>
+                    }
                 </button>
             </div>
 
@@ -143,8 +156,20 @@
             else if (!NotasFiltradas.Any())
             {
                 <div class="empty-box">
-                    <i class="fa fa-list-check" style="font-size:24px; margin-bottom:8px; display:block;"></i>
-                    No hay notas en esta vista. Crea una nueva lista o cambia el filtro.
+                    <i class="fa @(_vistaActual == "history" ? "fa-clock-rotate-left" : "fa-list-check")" style="font-size:24px; margin-bottom:8px; display:block;"></i>
+                    @(_vistaActual == "history"
+                        ? "No hay notas concluidas en tu historial."
+                        : "No hay notas en esta vista. Crea una nueva lista o cambia el filtro.")
+                </div>
+            }
+            else if (_vistaActual == "history")
+            {
+                var gridCls = _listaCompacta ? "cards-grid compact-list" : "cards-grid";
+                <div class="@gridCls">
+                    @foreach (var nota in NotasFiltradas)
+                    {
+                        @RenderCard(nota)
+                    }
                 </div>
             }
             else
@@ -288,13 +313,18 @@
         new("sharedWithMe", "Compartidas", "fa-user-group"),
         new("checklist", "Checklists", "fa-list-check"),
         new("note", "Notas rápidas", "fa-note-sticky"),
-        new("pinned", "Fijadas", "fa-thumbtack")
+        new("pinned", "Fijadas", "fa-thumbtack"),
+        new("history", "Historial", "fa-clock-rotate-left")
     };
 
     private UserProfileDTO? _perfil;
     private List<NotaDTO> _notas = new();
+    private List<NotaDTO> _historial = new();
     private Dictionary<int, string> _inlineInputs = new();
     private readonly HashSet<int> _enviandoInline = new();
+    private readonly Dictionary<int, bool> _expandidas = new();
+    private int? _confirmarNotaId;
+    private string? _confirmarAccion;
 
     private string _vistaActual = "all";
     private string _busqueda = string.Empty;
@@ -314,7 +344,7 @@
     {
         get
         {
-            IEnumerable<NotaDTO> query = _notas;
+            IEnumerable<NotaDTO> query = _vistaActual == "history" ? _historial : _notas;
 
             query = _vistaActual switch
             {
@@ -323,6 +353,7 @@
                 "checklist" => query.Where(n => n.EsChecklist),
                 "note" => query.Where(n => !n.EsChecklist),
                 "pinned" => query.Where(n => n.EsFijada),
+                "history" => query,
                 _ => query
             };
 
@@ -387,9 +418,11 @@
                     ReemplazarOInsertarNota(ev.Nota);
                     StateHasChanged();
 
-                    var msg = ev.Accion == "creada"
-                        ? $"{ev.ActorNombre} te compartió: {ev.Nota.Titulo}"
-                        : $"{ev.ActorNombre} actualizó: {ev.Nota.Titulo}";
+                    var msg = ev.Nota.EstaArchivada
+                        ? $"{ev.ActorNombre} concluyó: {ev.Nota.Titulo}"
+                        : ev.Accion == "creada"
+                            ? $"{ev.ActorNombre} te compartió: {ev.Nota.Titulo}"
+                            : $"{ev.ActorNombre} actualizó: {ev.Nota.Titulo}";
                     await FloatingMessage.Info(msg);
                 });
             });
@@ -399,6 +432,7 @@
                 await InvokeAsync(() =>
                 {
                     _notas.RemoveAll(n => n.Id == ev.NotaId);
+                    _historial.RemoveAll(n => n.Id == ev.NotaId);
                     StateHasChanged();
                 });
             });
@@ -413,8 +447,22 @@
 
     private void ReemplazarOInsertarNota(NotaDTO nota)
     {
-        var idx = _notas.FindIndex(n => n.Id == nota.Id);
-        if (idx >= 0) _notas[idx] = nota;
+        if (nota.EstaArchivada)
+        {
+            _notas.RemoveAll(n => n.Id == nota.Id);
+            var idx = _historial.FindIndex(n => n.Id == nota.Id);
+            if (idx >= 0) _historial[idx] = nota;
+            else _historial.Insert(0, nota);
+
+            _historial = _historial
+                .OrderByDescending(n => n.FechaArchivado)
+                .ToList();
+            return;
+        }
+
+        _historial.RemoveAll(n => n.Id == nota.Id);
+        var activeIdx = _notas.FindIndex(n => n.Id == nota.Id);
+        if (activeIdx >= 0) _notas[activeIdx] = nota;
         else _notas.Insert(0, nota);
 
         _notas = _notas
@@ -443,7 +491,11 @@
     private async Task CargarNotasAsync()
     {
         _cargando = true;
-        var resp = await Api.GetNotasPaginadoAsync(1, 100, "all", null);
+        var activasTask = Api.GetNotasPaginadoAsync(1, 100, "all", null);
+        var historialTask = Api.GetNotasPaginadoAsync(1, 100, "history", null);
+        await Task.WhenAll(activasTask, historialTask);
+
+        var resp = activasTask.Result;
         if (resp.IsSuccess && resp.Value?.value != null)
         {
             _notas = resp.Value.value;
@@ -452,6 +504,13 @@
         {
             await FloatingMessage.Error(resp.Message);
         }
+
+        var respHist = historialTask.Result;
+        if (respHist.IsSuccess && respHist.Value?.value != null)
+        {
+            _historial = respHist.Value.value;
+        }
+
         _cargando = false;
     }
 
@@ -462,13 +521,19 @@
         "checklist" => _notas.Count(n => n.EsChecklist),
         "note" => _notas.Count(n => !n.EsChecklist),
         "pinned" => _notas.Count(n => n.EsFijada),
+        "history" => _historial.Count,
         _ => _notas.Count
     };
 
     private string ObtenerTituloVista() =>
         _vistas.FirstOrDefault(v => v.Id == _vistaActual)?.Label ?? "Todas";
 
-    private void CambiarVista(string vista) => _vistaActual = vista;
+    private void CambiarVista(string vista)
+    {
+        _vistaActual = vista;
+        _confirmarNotaId = null;
+        _confirmarAccion = null;
+    }
 
     private void AbrirModal(NotaDTO? nota, bool defaultChecklist)
     {
@@ -542,6 +607,7 @@
 
         _enviandoInline.Add(nota.Id);
         _inlineInputs[nota.Id] = string.Empty;
+        _expandidas[nota.Id] = true;
 
         try
         {
@@ -567,10 +633,71 @@
         }
     }
 
-    private void ReemplazarNota(NotaDTO actualizada)
+    private void ReemplazarNota(NotaDTO actualizada) => ReemplazarOInsertarNota(actualizada);
+
+    private void SolicitarConfirmacion(int notaId, string accion)
     {
-        var idx = _notas.FindIndex(n => n.Id == actualizada.Id);
-        if (idx >= 0) _notas[idx] = actualizada;
+        if (_confirmarNotaId == notaId && _confirmarAccion == accion)
+        {
+            _confirmarNotaId = null;
+            _confirmarAccion = null;
+            return;
+        }
+        _confirmarNotaId = notaId;
+        _confirmarAccion = accion;
+    }
+
+    private void CancelarConfirmacion()
+    {
+        _confirmarNotaId = null;
+        _confirmarAccion = null;
+    }
+
+    private async Task ConcluirORestaurarAsync(NotaDTO nota)
+    {
+        CancelarConfirmacion();
+        var resp = await Api.AccionRapidaNotaAsync(new NotaAccionRapidaDTO
+        {
+            NotaId = nota.Id,
+            ToggleArchivar = true
+        });
+
+        if (resp.IsSuccess && resp.Value != null)
+        {
+            ReemplazarOInsertarNota(resp.Value);
+            await FloatingMessage.Success(resp.Value.EstaArchivada
+                ? "Lista concluida (30 días en historial)."
+                : "Lista restaurada al tablero.");
+        }
+        else
+        {
+            await FloatingMessage.Error(resp.Message ?? "No se pudo actualizar la nota.");
+        }
+    }
+
+    private async Task EliminarDefinitivoAsync(NotaDTO nota)
+    {
+        CancelarConfirmacion();
+        var resp = await Api.EliminarNotaAsync(nota.Id);
+        if (resp.IsSuccess)
+        {
+            _historial.RemoveAll(n => n.Id == nota.Id);
+            await FloatingMessage.Success("Nota eliminada definitivamente.");
+        }
+        else
+        {
+            await FloatingMessage.Error(resp.Message ?? "No se pudo eliminar.");
+        }
+    }
+
+    private static string TextoDiasRestantes(DateTime? fechaArchivado)
+    {
+        if (!fechaArchivado.HasValue) return string.Empty;
+        var expira = fechaArchivado.Value.AddDays(30);
+        var dias = (int)Math.Ceiling((expira - DateTime.UtcNow.AddHours(-4)).TotalDays);
+        if (dias <= 0) return "Se elimina hoy";
+        if (dias == 1) return "Se elimina en 1 día";
+        return $"Se elimina en {dias} días";
     }
 
     private async Task ToggleTema()
@@ -613,22 +740,54 @@
         return $"Hace {horas / 24} d";
     }
 
+    private static bool EsNotaLarga(NotaDTO n)
+    {
+        if (n.EsChecklist) return n.Items.Count > 4;
+        if (string.IsNullOrWhiteSpace(n.Contenido)) return false;
+        return n.Contenido.Length > 160 || n.Contenido.Count(c => c == '\n') >= 3;
+    }
+
+    private bool EstaExpandida(NotaDTO n) =>
+        _expandidas.TryGetValue(n.Id, out var abierta) ? abierta : !EsNotaLarga(n);
+
+    private void ToggleExpandir(NotaDTO n) =>
+        _expandidas[n.Id] = !EstaExpandida(n);
+
     private RenderFragment RenderCard(NotaDTO n) => __builder =>
     {
         var total = n.Items.Count;
         var done = n.Items.Count(i => i.Completado);
+        var pendientes = total - done;
         var pct = total > 0 ? (int)Math.Round(done * 100.0 / total) : 0;
+        var expandida = EstaExpandida(n);
+        var esLarga = EsNotaLarga(n);
+        var enHistorial = n.EstaArchivada;
+        var puedeInteractuar = !enHistorial && n.PuedoEditar;
+        var confirmandoConcluir = _confirmarNotaId == n.Id && _confirmarAccion == "concluir";
+        var confirmandoBorrar = _confirmarNotaId == n.Id && _confirmarAccion == "borrar";
 
-        <article class="note-card">
+        <article class="note-card @(expandida ? "" : "collapsed") @(enHistorial ? "archived-card" : "")">
             <div class="card-top">
-                <div class="card-title-wrap" @onclick="() => { if (n.PuedoEditar) AbrirModal(n, n.EsChecklist); }">
+                <div class="card-title-wrap" @onclick="() => ToggleExpandir(n)" title="@(expandida ? "Plegar" : "Desplegar")">
                     <span class="type-badge">
                         <i class="fa @(n.EsChecklist ? "fa-list-check" : "fa-note-sticky")"></i>
                     </span>
-                    <h3 class="card-title">@n.Titulo</h3>
+                    <div class="card-title-meta">
+                        <h3 class="card-title">@n.Titulo</h3>
+                        @if (enHistorial)
+                        {
+                            <span class="history-countdown">
+                                <i class="fa fa-hourglass-half"></i> @TextoDiasRestantes(n.FechaArchivado)
+                            </span>
+                        }
+                        else if (!expandida && n.EsChecklist && total > 0)
+                        {
+                            <span class="card-mini-count">@done/@total completados</span>
+                        }
+                    </div>
                 </div>
                 <div class="card-btns">
-                    @if (n.EsMia)
+                    @if (!enHistorial && n.EsMia)
                     {
                         <button type="button"
                                 class="icon-action @(n.EsFijada ? "pinned" : "")"
@@ -637,7 +796,7 @@
                             <i class="fa fa-thumbtack"></i>
                         </button>
                     }
-                    @if (n.PuedoEditar)
+                    @if (puedeInteractuar)
                     {
                         <button type="button"
                                 class="icon-action"
@@ -646,46 +805,78 @@
                             <i class="fa fa-pen"></i>
                         </button>
                     }
+                    @if (!enHistorial && n.EsMia)
+                    {
+                        <button type="button"
+                                class="icon-action @(confirmandoConcluir ? "pinned" : "")"
+                                @onclick='() => SolicitarConfirmacion(n.Id, "concluir")'
+                                title="Dar por concluida (30 días en historial)">
+                            <i class="fa fa-box-archive"></i>
+                        </button>
+                    }
+                    <button type="button"
+                            class="icon-action chevron-btn @(expandida ? "open" : "")"
+                            @onclick="() => ToggleExpandir(n)"
+                            aria-expanded="@expandida"
+                            title="@(expandida ? "Plegar" : "Desplegar")">
+                        <i class="fa fa-chevron-down"></i>
+                    </button>
                 </div>
             </div>
 
+            @if (confirmandoConcluir)
+            {
+                <div class="card-confirm-bar">
+                    <span>¿Concluir y mover al historial (30 días)?</span>
+                    <div class="card-confirm-actions">
+                        <button type="button" class="confirm-btn-cancel" @onclick="CancelarConfirmacion">Cancelar</button>
+                        <button type="button" class="confirm-btn-ok" @onclick="() => ConcluirORestaurarAsync(n)">
+                            <i class="fa fa-box-archive"></i> Concluir
+                        </button>
+                    </div>
+                </div>
+            }
+
             @if (n.EsChecklist)
             {
-                <div class="checklist-stack">
-                    @foreach (var it in n.Items)
-                    {
-                        <div class="check-row @(it.Completado ? "done" : "") @(n.PuedoEditar ? "" : "readonly")"
-                             @onclick="() => ToggleItem(n, it)">
-                            <span class="check-sq">
-                                @if (it.Completado)
-                                {
-                                    <i class="fa fa-check"></i>
-                                }
-                            </span>
-                            <span class="check-txt">@it.Texto</span>
-                        </div>
-                    }
-                    @if (n.PuedoEditar)
-                    {
-                        var textoInline = GetInlineInput(n.Id);
-                        var enviando = _enviandoInline.Contains(n.Id);
-                        <form class="inline-add" @onsubmit="() => AgregarItemRapidoAsync(n)" @onsubmit:preventDefault>
-                            <input type="text"
-                                   value="@textoInline"
-                                   @oninput="e => SetInlineInput(n.Id, e.Value?.ToString())"
-                                   enterkeyhint="done"
-                                   placeholder="Agregar ítem..."
-                                   disabled="@enviando" />
-                            <button type="submit"
-                                    class="inline-add-btn @(string.IsNullOrWhiteSpace(textoInline) ? "" : "ready")"
-                                    disabled="@(string.IsNullOrWhiteSpace(textoInline) || enviando)"
-                                    title="Agregar ítem">
-                                <i class="fa @(enviando ? "fa-spinner fa-spin" : "fa-plus")"></i>
-                                <span>Agregar</span>
-                            </button>
-                        </form>
-                    }
-                </div>
+                @if (expandida)
+                {
+                    <div class="checklist-stack">
+                        @foreach (var it in n.Items)
+                        {
+                            <div class="check-row @(it.Completado ? "done" : "") @(puedeInteractuar ? "" : "readonly")"
+                                 @onclick="() => { if (puedeInteractuar) _ = ToggleItem(n, it); }">
+                                <span class="check-sq">
+                                    @if (it.Completado)
+                                    {
+                                        <i class="fa fa-check"></i>
+                                    }
+                                </span>
+                                <span class="check-txt">@it.Texto</span>
+                            </div>
+                        }
+                        @if (puedeInteractuar)
+                        {
+                            var textoInline = GetInlineInput(n.Id);
+                            var enviando = _enviandoInline.Contains(n.Id);
+                            <form class="inline-add" @onsubmit="() => AgregarItemRapidoAsync(n)" @onsubmit:preventDefault>
+                                <input type="text"
+                                       value="@textoInline"
+                                       @oninput="e => SetInlineInput(n.Id, e.Value?.ToString())"
+                                       enterkeyhint="done"
+                                       placeholder="Agregar ítem..."
+                                       disabled="@enviando" />
+                                <button type="submit"
+                                        class="inline-add-btn @(string.IsNullOrWhiteSpace(textoInline) ? "" : "ready")"
+                                        disabled="@(string.IsNullOrWhiteSpace(textoInline) || enviando)"
+                                        title="Agregar ítem">
+                                    <i class="fa @(enviando ? "fa-spinner fa-spin" : "fa-plus")"></i>
+                                    <span>Agregar</span>
+                                </button>
+                            </form>
+                        }
+                    </div>
+                }
 
                 @if (total > 0)
                 {
@@ -696,21 +887,87 @@
                         <span>@done/@total</span>
                     </div>
                 }
+
+                @if (!expandida)
+                {
+                    var resumenPend = pendientes == 0
+                        ? "completa"
+                        : pendientes == 1 ? "1 pendiente" : $"{pendientes} pendientes";
+                    <button type="button" class="accordion-toggle-bar" @onclick="() => ToggleExpandir(n)">
+                        <span>Ver lista (@total @(total == 1 ? "ítem" : "ítems") · @resumenPend)</span>
+                        <i class="fa fa-chevron-down"></i>
+                    </button>
+                }
+                else if (esLarga)
+                {
+                    <button type="button" class="accordion-toggle-bar" @onclick="() => ToggleExpandir(n)">
+                        <span>Plegar lista</span>
+                        <i class="fa fa-chevron-up"></i>
+                    </button>
+                }
             }
             else
             {
-                <p class="note-text" @onclick="() => { if (n.PuedoEditar) AbrirModal(n, false); }">@n.Contenido</p>
+                @if (expandida)
+                {
+                    <p class="note-text" @onclick="() => { if (puedeInteractuar) AbrirModal(n, false); }">@n.Contenido</p>
+                    @if (esLarga)
+                    {
+                        <button type="button" class="accordion-toggle-bar" @onclick="() => ToggleExpandir(n)">
+                            <span>Plegar nota</span>
+                            <i class="fa fa-chevron-up"></i>
+                        </button>
+                    }
+                }
+                else
+                {
+                    @if (!string.IsNullOrWhiteSpace(n.Contenido))
+                    {
+                        <p class="note-text clamped" @onclick="() => ToggleExpandir(n)">@n.Contenido</p>
+                    }
+                    <button type="button" class="accordion-toggle-bar" @onclick="() => ToggleExpandir(n)">
+                        <span>Ver nota completa</span>
+                        <i class="fa fa-chevron-down"></i>
+                    </button>
+                }
+            }
+
+            @if (enHistorial)
+            {
+                @if (confirmandoBorrar)
+                {
+                    <div class="card-confirm-bar danger">
+                        <span>¿Eliminar definitivamente? No se podrá recuperar.</span>
+                        <div class="card-confirm-actions">
+                            <button type="button" class="confirm-btn-cancel" @onclick="CancelarConfirmacion">Cancelar</button>
+                            <button type="button" class="confirm-btn-danger" @onclick="() => EliminarDefinitivoAsync(n)">
+                                <i class="fa fa-trash"></i> Eliminar
+                            </button>
+                        </div>
+                    </div>
+                }
+                else if (n.EsMia)
+                {
+                    <div class="history-actions">
+                        <button type="button" class="history-btn restore" @onclick="() => ConcluirORestaurarAsync(n)">
+                            <i class="fa fa-rotate-left"></i> Restaurar
+                        </button>
+                        <button type="button" class="history-btn delete" @onclick='() => SolicitarConfirmacion(n.Id, "borrar")'>
+                            <i class="fa fa-trash"></i> Eliminar ahora
+                        </button>
+                    </div>
+                }
             }
 
             <div class="card-foot">
                 <span class="time-label">
-                    <i class="fa fa-clock"></i> @TiempoRelativo(n.FechaActualizacion ?? n.FechaCreacion)
+                    <i class="fa fa-clock"></i> @TiempoRelativo(enHistorial ? (n.FechaArchivado ?? n.FechaCreacion) : (n.FechaActualizacion ?? n.FechaCreacion))
                 </span>
 
                 @if (!n.EsMia)
                 {
                     <span class="state-incoming">
-                        <i class="fa fa-user-group"></i> @n.UsuarioCreadorNombre te compartió
+                        <i class="fa fa-user-group"></i> @(enHistorial ? $"Concluida por {n.UsuarioCreadorNombre}" : $"{n.UsuarioCreadorNombre} te compartió")
                     </span>
                 }
                 else if (n.CompartidaConIds.Count > 0)
